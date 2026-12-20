@@ -92,6 +92,7 @@ block:  db ####...., ####....`
   }
   const clipped = run(source.replace(/ld v3[^]*?ld v5, vf/, ''), { profile: 'schip' })
   expect(clipped.text().split('\n')[31]).toBe(' '.repeat(62) + '##')
+  expect(clipped.text().split('\n')[0]).toBe('')
   const wrapped = run(source.replace(/ld v3[^]*?ld v5, vf/, ''), { profile: 'xo' })
   expect(wrapped.text().split('\n')[31]).toBe('##' + ' '.repeat(60) + '##')
   expect(wrapped.text().split('\n')[0]).toBe('##' + ' '.repeat(60) + '##')
@@ -195,6 +196,63 @@ test('SUPER-CHIP: high resolution, scrolling sideways, big digits, saved flags',
   expect(m.width).toBe(128)
   expect(rows.slice(2, 12)).toEqual(['        ########', '        ########', '              ##', '              ##', '            ##', '            ##', '          ##', '          ##', '          ##', '          ##'])
   expect([m.v[2], m.v[3]]).toEqual([4, 2])
+})
+
+test('planes keep to themselves: clearing, collisions, loading a range backwards', () => {
+  const m = run(`
+        ld i, dot
+        plane 1
+        drw v0, v0, 1
+        plane 2
+        drw v0, v0, 1     ; the same place in the other plane: nothing was hit
+        ld v1, vf
+        drw v2, v3, 1     ; (0, 0) again, in the second plane: now something is
+        ld v2, vf
+        drw v4, v4, 1
+        cls               ; clears the second plane only
+        ld i, data
+        ld v9-v7, [i]
+        exit
+dot:    db #.......
+data:   db 1, 2, 3`, { profile: 'xo' })
+  expect([m.v[1], m.v[2]]).toEqual([0, 1])
+  expect(m.screen[0]).toBe(1)
+  expect([m.v[9], m.v[8], m.v[7]]).toEqual([1, 2, 3])
+})
+
+test('a single step runs one instruction and no time passes', () => {
+  const m = new Machine(profiles.xo)
+  m.load(assemble('ld v0, 9\n ld dt, v0\n ld v1, 1\n ld v2, 2').bytes)
+  const core = new Interpreter(m)
+  frame(m, core, 0, 2, false)
+  expect([m.cycles, m.dt, m.frame]).toEqual([2, 9, 1])
+  frame(m, core, 0, 1)
+  expect([m.cycles, m.dt, m.v[1], m.v[2]]).toEqual([3, 8, 1, 0])
+})
+
+test('a snapshot taken while a key is awaited remembers which key', () => {
+  const m = new Machine(profiles.xo)
+  m.load(assemble('ld v3, k\nloop: jp loop').bytes)
+  const core = new Interpreter(m)
+  frame(m, core, 1 << 7)
+  const waiting = m.snapshot()
+  frame(m, core, 0)
+  expect(m.v[3]).toBe(7)
+  m.restore(waiting)
+  expect(m.v[3]).toBe(0)
+  frame(m, core, 0)
+  expect(m.v[3]).toBe(7)
+})
+
+test('code that keeps rewriting itself is given up on, not recompiled for ever', () => {
+  // the instruction at "here" is written again on every turn of the loop
+  const source = 'loop: ld i, here\n ld v0, 0x70\n ld v1, 0x01\n ld [i], v1\nhere: add v0, 1\n add v5, 1\n jp loop'
+  const m = run(source, { frames: 30, jit: true }), slow = run(source, { frames: 30 })
+  expect(m.fingerprint()).toBe(slow.fingerprint())
+  const core = new Recompiler(m)
+  for (let f = 0; f < 30; f++) frame(m, core)
+  expect(core.discarded).toBeGreaterThan(2)
+  expect(core.discarded).toBeLessThan(20)
 })
 
 test('what a machine does not have stops the program and says where', () => {

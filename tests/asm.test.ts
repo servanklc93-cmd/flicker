@@ -38,12 +38,15 @@ data:   db (1 + 2) * 3, 7 / 2, 7 % 4, 1 << 4 | 1, ~0 & 0x0f, 0xf0 ^ 0xff, -(2 - 
   expect([a.labels.get('start'), a.labels.get('data')]).toEqual([0x200, 0x210])
   expect([...a.lines]).toEqual([[0x200, 5], [0x202, 6], [0x204, 7]])
   expect(hex('one: two: jp two')).toBe('1200')
+  expect(hex('db 2 + 3 * 4, 20 - 2 * 3 - 1, 1 << 2 + 1, 7 & 3 | 8')).toBe('0e0d080b')
 })
 
 test('mistakes are reported with their line', () => {
   const cases: [string, number, string][] = [
     ['ld v0, 1\n jp nowhere', 2, 'nowhere is not defined'],
     ['a: cls\na: ret', 2, 'a is defined twice'],
+    ['x = 1\nx = 2', 2, 'x is defined twice'],
+    ['x = 1\nx: cls', 2, 'x is defined twice'],
     ['ld v0, 256', 1, "256 doesn't fit: a byte goes from -128 to 255"],
     ['jp 0x1000', 1, "4096 doesn't fit: an address goes from 0 to 4095"],
     ['drw v0, v1, 16', 1, "16 doesn't fit: this goes from 0 to 15"],

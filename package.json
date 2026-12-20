@@ -1,0 +1,43 @@
+{
+  "name": "flicker",
+  "version": "0.1.0",
+  "description": "A CHIP-8, SUPER-CHIP and XO-CHIP emulator with a recompiler, an assembler and a debugger that runs time backwards",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "flicker": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepare": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "roms": "node scripts/roms.mjs",
+    "site": "node scripts/site.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "chip8",
+    "chip-8",
+    "superchip",
+    "xo-chip",
+    "emulator",
+    "recompiler",
+    "assembler"
+  ]
+}

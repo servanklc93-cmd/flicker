@@ -17,8 +17,8 @@ const runs: [string, string, number, number][] = [
   ['5-quirks', 'vip', 1, 800], ['5-quirks', 'schip', 2, 800], ['5-quirks', 'xo', 3, 800],
   // scrolling: 1 is SUPER-CHIP in low resolution, 3 in high; 4 and 5 are XO-CHIP's
   ['8-scrolling', 'schip', 1, 800], ['8-scrolling', 'schip', 3, 800], ['8-scrolling', 'xo', 4, 800], ['8-scrolling', 'xo', 5, 800],
-  // and one that must not pass: the 1977 machine judged as if it were XO-CHIP
-  ['5-quirks', 'vip', 3, 800],
+  // and one that must not pass: XO-CHIP judged as if it were the 1977 machine
+  ['5-quirks', 'xo', 1, 800],
 ]
 
 for (const [program, profile, choice, frames] of runs) {

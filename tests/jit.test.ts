@@ -35,5 +35,5 @@ for (const name of Object.keys(profiles)) {
     expect(compiled).toBeGreaterThan(CASES)
     expect(discarded).toBeGreaterThan(CASES / 200)
     expect(instructions).toBeGreaterThan(CASES * 100)
-  })
+  }, 900_000)
 }

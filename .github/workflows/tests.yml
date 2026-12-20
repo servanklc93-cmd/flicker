@@ -1,0 +1,61 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - name: the community's test suite
+        if: matrix.node == 24
+        run: |
+          mkdir suite
+          for program in 3-corax+ 4-flags 5-quirks 8-scrolling; do
+            curl -fsSL -o "suite/$program.ch8" "https://raw.githubusercontent.com/Timendus/chip8-test-suite/v4.2/bin/$program.ch8"
+          done
+          sha256sum suite/*.ch8
+          SUITE_DIR=suite npx vitest run tests/suite.test.ts
+      - name: longer comparison of the two cores
+        if: matrix.node == 24
+        run: npx vitest run tests/jit.test.ts
+        env:
+          FUZZ_CASES: "40000"
+          FUZZ_SEED: "2"
+      - run: npm run site
+      - uses: actions/upload-pages-artifact@v3
+        if: matrix.node == 24 && github.ref == 'refs/heads/main'
+        with:
+          path: _site
+
+  deploy:
+    # publishes the page to GitHub Pages
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

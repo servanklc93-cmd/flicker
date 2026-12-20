@@ -13,7 +13,6 @@
     "prepare": "tsc -p tsconfig.build.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "roms": "node scripts/roms.mjs",
     "site": "node scripts/site.mjs"
   },
   "engines": {

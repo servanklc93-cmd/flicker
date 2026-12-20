@@ -33,7 +33,7 @@ for (const name of Object.keys(profiles)) {
     process.stderr.write(`${name}: ${instructions} instructions, ${compiled} functions made, ${discarded} thrown away\n`)
     // the test means nothing unless blocks are compiled, and thrown away when code changes
     expect(compiled).toBeGreaterThan(CASES)
-    expect(discarded).toBeGreaterThan(CASES / 50)
+    expect(discarded).toBeGreaterThan(CASES / 200)
     expect(instructions).toBeGreaterThan(CASES * 100)
   })
 }

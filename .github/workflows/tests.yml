@@ -31,7 +31,12 @@ jobs:
           for program in 3-corax+ 4-flags 5-quirks 8-scrolling; do
             curl -fsSL -o "suite/$program.ch8" "https://raw.githubusercontent.com/Timendus/chip8-test-suite/v4.2/bin/$program.ch8"
           done
-          sha256sum suite/*.ch8
+          sha256sum -c <<'SUMS'
+          1c7e14eae14d6d5e1e47693804110354cbc4081defe4e6e5d9167c25ffc7b4b0  suite/3-corax+.ch8
+          f00ddadd37bc878473de0c8f16faecf9985dea39036a3a796d551bc9fec47cfa  suite/4-flags.ch8
+          d839350268a3e73c7a16562b3d23c85aa1b92a567f5f61bd6727b1ea44635679  suite/5-quirks.ch8
+          3f43507c45a949e5b014445853205dd1f36bb532cf25baa22209b7c300c596d7  suite/8-scrolling.ch8
+          SUMS
           SUITE_DIR=suite npx vitest run tests/suite.test.ts
       - name: longer comparison of the two cores
         if: matrix.node == 24

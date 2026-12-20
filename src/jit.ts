@@ -1,8 +1,10 @@
-// The recompiler: turns runs of CHIP-8 instructions into JavaScript functions.
+// The recompiler: turns CHIP-8 code into JavaScript functions.
 //
-// A block starts where the program counter is and goes on until the code jumps away. A skip
-// becomes an `if` around the instruction after it. Whatever is rare or awkward is left out:
-// the block ends in front of it and the interpreter runs that one instruction.
+// Starting from the program counter it follows every jump, call and skip it can see and
+// collects the straight runs of instructions between them: blocks. All the blocks found
+// become one function, a loop around a switch, so a jump from block to block never leaves
+// it. A skip becomes an `if` around the instruction after it. Whatever is rare or awkward
+// is left out: the block ends in front of it and the interpreter runs that one instruction.
 //
 // Only numbers taken from the program go into the generated source, never its bytes as text.
 
@@ -10,39 +12,57 @@ import { Core, step } from './interp.js'
 import { BIG_FONT, FONT, Machine, Wait, clear, decimal, draw, fetch, loadPattern, random, resolution, scroll, store } from './machine.js'
 
 const helpers = { clear, decimal, draw, fetch, loadPattern, random, resolution, scroll, store }
-type Compiled = (m: Machine, v: Uint8Array, mem: Uint8Array, stack: Uint16Array, h: typeof helpers) => number
+type Compiled = (m: Machine, v: Uint8Array, mem: Uint8Array, stack: Uint16Array, h: typeof helpers, where: Int32Array, budget: number) => number
+
+/** How one instruction is written out. */
+interface Piece {
+  /** runs before the instruction counts; may leave the function */
+  before?: string
+  body?: string
+  /** the body may leave the function, after the instruction has counted */
+  leaves?: boolean
+  /** an instruction that ends the block: the address it goes to, or JavaScript that works it out */
+  jump?: number | string
+  /** more places worth compiling: where a call comes back to */
+  also?: number
+  /** for a skip: true when the next instruction is to be skipped */
+  skip?: string
+}
+
+/** Where a block goes when it is done: one address, one of two, or one worked out as it runs. */
+type Exit = { to: number } | { test: string; yes: number; no: number } | { computed: string }
 
 interface Block {
   start: number
   /** one past the last byte the block was made from */
   end: number
-  /** the most instructions one call can run; 0 for a block that can't be compiled */
+  /** the most instructions one pass through it can run */
   length: number
-  run: Compiled | null
+  lines: string[]
+  exit: Exit
 }
 
-/** How one instruction is written out. */
-interface Piece {
-  /** runs before the instruction counts; may leave the block */
-  before?: string
-  body?: string
-  /** the body may leave the block, after the instruction has counted */
-  leaves?: boolean
-  /** where to go next, for an instruction that ends the block */
-  jump?: string
-  /** for a skip: true when the next instruction is to be skipped */
-  skip?: string
+interface Region {
+  ranges: [start: number, end: number][]
+  run: Compiled
 }
 
-const LONGEST = 48
-/** A block rewritten this often is code that changes itself in a loop: leave it to the interpreter. */
-const PATIENCE = 12
+const LONGEST = 64
+// A function too large is one the JavaScript engine won't optimise: better several smaller ones.
+const BLOCKS = 256
+const INSTRUCTIONS = 1500
+const REGIONS = 4096
+/** A byte written this often while it was compiled code is code that keeps changing: interpret it. */
+const PATIENCE = 8
+const INTERPRET = -1
 
 export class Recompiler implements Core {
-  private blocks: (Block | undefined)[] = new Array(65536)
-  private live: Block[] = []
+  /** for the first byte of each block: its region and its number there, as region * 4096 + number + 1 */
+  private where = new Int32Array(65536)
+  private regions: (Region | null)[] = []
   private rewrites = new Uint8Array(65536)
-  /** blocks compiled, and thrown away because the program wrote over them */
+  private restless = new Uint8Array(65536)
+  /** regions compiled, and thrown away because the program wrote over them */
   compiled = 0
   discarded = 0
 
@@ -51,14 +71,15 @@ export class Recompiler implements Core {
   }
 
   run(budget: number): number {
-    const m = this.m
+    const m = this.m, where = this.where
     let done = 0
     while (done < budget && m.halted === null && m.wait === Wait.no) {
       if (m.dirty) this.clean()
-      const block = this.blocks[m.pc] ?? this.compile(m.pc)
+      if (where[m.pc] === 0) this.compile(m.pc)
+      const at = where[m.pc]
       let ran = 0
-      if (block.run !== null && block.length <= budget - done) {
-        ran = block.run(m, m.v, m.mem, m.stack, helpers)
+      if (at > 0) {
+        ran = this.regions[(at - 1) >> 12]!.run(m, m.v, m.mem, m.stack, helpers, where, budget - done)
         m.cycles += ran
       }
       if (ran === 0) {
@@ -71,85 +92,133 @@ export class Recompiler implements Core {
     return done
   }
 
-  /** Throws every block away. */
+  /** Throws everything away. */
   forget(): void {
-    this.blocks = new Array(65536)
-    this.live = []
+    this.where.fill(0)
+    this.regions = []
     this.rewrites.fill(0)
+    this.restless.fill(0)
     this.m.covered.fill(0)
     this.m.dirty = false
     this.m.dirtyAt.length = 0
   }
 
-  /** Throws away the blocks made from bytes that have changed since. */
+  /** Throws away what was made from bytes that have changed since. */
   private clean(): void {
     const m = this.m
     if (m.dirtyAt.length === 0) return this.forget() // the machine was reset or restored
     for (const at of m.dirtyAt) {
       if (m.covered[at] === 0) continue
-      this.live = this.live.filter((block) => {
-        if (at < block.start || at >= block.end) return true
-        for (let k = block.start; k < block.end; k++) m.covered[k]--
-        this.blocks[block.start] = undefined
-        if (this.rewrites[block.start] < 255) this.rewrites[block.start]++
+      if (++this.rewrites[at] >= PATIENCE) this.restless[at] = 1
+      for (let no = 0; no < this.regions.length; no++) {
+        const region = this.regions[no]
+        if (region === null || !region.ranges.some(([start, end]) => at >= start && at < end)) continue
+        for (const [start, end] of region.ranges) {
+          this.where[start] = 0
+          for (let k = start; k < end; k++) m.covered[k]--
+        }
+        this.regions[no] = null
         this.discarded++
-        return false
-      })
+      }
     }
     m.dirty = false
     m.dirtyAt.length = 0
   }
 
-  private compile(start: number): Block {
-    const m = this.m, mem = m.mem, mask = m.mask
-    const lines: string[] = ['let c = 0, t = 0;']
+  private compile(entry: number): void {
+    if (this.regions.length >= REGIONS) this.forget() // a program that never stops rewriting itself
+    const m = this.m, where = this.where, no = this.regions.length
+    const blocks: Block[] = [], number = new Map<number, number>(), work = [entry]
+    let total = 0
+    while (work.length > 0 && blocks.length < BLOCKS && total < INSTRUCTIONS) {
+      const start = work.pop()!
+      if (number.has(start) || where[start] !== 0) continue
+      const block = this.block(start)
+      if (block.length === 0) { where[start] = INTERPRET; continue }
+      number.set(start, blocks.length)
+      blocks.push(block)
+      total += block.length
+      const e = block.exit
+      if ('to' in e) work.push(e.to)
+      else if ('test' in e) work.push(e.yes, e.no)
+      for (const line of block.lines) {
+        const also = /^\/\/ also (\d+)$/.exec(line)
+        if (also) work.push(Number(also[1]))
+      }
+    }
+    if (blocks.length === 0) return
+
+    const go = (to: number) => (number.has(to) ? `b = ${number.get(to)}; continue;` : `m.pc = ${to}; return c;`)
+    const source = ['let c = 0, t = 0, b = (where[m.pc] - 1) & 4095;', 'for (;;) switch (b) {']
+    blocks.forEach((block, k) => {
+      source.push(`case ${k}:`, `if (c + ${block.length} > budget) { m.pc = ${block.start}; return c; }`, ...block.lines)
+      const e = block.exit
+      if ('to' in e) source.push(go(e.to))
+      else if ('test' in e) source.push(`if (${e.test}) { ${go(e.yes)} } else { ${go(e.no)} }`)
+      else source.push(`t = ${e.computed}; b = where[t] - 1; if (b >> 12 !== ${no}) { m.pc = t; return c; } b &= 4095; continue;`)
+    })
+    source.push('}')
+
+    const region: Region = { ranges: blocks.map((b) => [b.start, b.end]), run: new Function('m', 'v', 'mem', 'stack', 'h', 'where', 'budget', source.join('\n')) as Compiled }
+    blocks.forEach((block, k) => {
+      where[block.start] = no * 4096 + k + 1
+      for (let at = block.start; at < block.end; at++) m.covered[at]++
+    })
+    this.regions.push(region)
+    this.compiled++
+  }
+
+  /** The straight run of instructions that starts at `start`. */
+  private block(start: number): Block {
+    const m = this.m, mem = m.mem, mask = m.mask, restless = this.restless
+    const lines: string[] = []
     let pending = 0, pc = start, length = 0
     const count = () => { if (pending > 0) { lines.push(`c += ${pending};`); pending = 0 } }
-    const leave = (to: string | number) => { count(); lines.push(`m.pc = ${to}; return c;`) }
     const fits = (at: number) => at + 3 <= mask
     const read = (at: number) => (mem[at] << 8) | mem[at + 1]
     const size = (at: number) => (m.level >= 2 && read(at) === 0xf000 ? 4 : 2)
+    const piece = (at: number) => {
+      if (!fits(at) || restless[at] | restless[at + 1] | restless[at + 2] | restless[at + 3]) return null
+      return this.piece(read(at), at)
+    }
+    let exit: Exit
 
-    if (this.rewrites[start] >= PATIENCE) pc = -1
-    while (pc >= 0) {
-      if (length >= LONGEST || !fits(pc)) { leave(pc); break }
-      const piece = this.piece(read(pc), pc)
-      if (piece === null) { leave(pc); break }
-      const next = pc + size(pc)
+    for (;;) {
+      const p = length < LONGEST ? piece(pc) : null
+      const next = pc + (p === null ? 0 : size(pc))
+      if (p === null) { exit = { to: pc }; break }
 
-      if (piece.skip !== undefined) {
+      if (p.skip !== undefined) {
+        const inner = piece(next)
+        // what follows a skip decides how far it skips: if that can't be relied on, neither can this
+        if (inner === null && (!fits(next) || restless[next] | restless[next + 1] | restless[next + 2] | restless[next + 3])) { exit = { to: pc }; break }
+        const past = (next + size(next)) & mask
         pending++; length++
-        const inner = fits(next) ? this.piece(read(next), next) : null
-        const past = next + (fits(next) ? size(next) : 2)
+        pc = past
         if (inner === null || inner.jump !== undefined || inner.skip !== undefined) {
-          leave(`${piece.skip} ? ${past & mask} : ${next}`)
-          pc = past
+          exit = { test: p.skip, yes: past, no: next }
+          pc = next + size(next)
           break
         }
         count()
-        lines.push(`if (!(${piece.skip})) {`, inner.before ?? '', 'c++;', inner.body ?? '', '}')
+        lines.push(`if (!(${p.skip})) {`, inner.before ?? '', 'c++;', inner.body ?? '', '}')
         length++
-        pc = past
         continue
       }
 
-      if (piece.before !== undefined) { count(); lines.push(piece.before) }
+      if (p.before !== undefined) { count(); lines.push(p.before) }
       pending++; length++
-      if (piece.leaves) count()
-      if (piece.body !== undefined) lines.push(piece.body)
+      if (p.leaves) count()
+      if (p.body !== undefined) lines.push(p.body)
       pc = next
-      if (piece.jump !== undefined) { leave(piece.jump); break }
+      if (p.jump !== undefined) {
+        if (p.also !== undefined) lines.push(`// also ${p.also}`)
+        exit = typeof p.jump === 'number' ? { to: p.jump } : { computed: p.jump }
+        break
+      }
     }
-
-    const block: Block = { start, end: Math.max(pc, start + 2), length, run: null }
-    if (length > 0) {
-      block.run = new Function('m', 'v', 'mem', 'stack', 'h', lines.join('\n')) as Compiled
-      for (let k = block.start; k < block.end; k++) m.covered[k]++
-      this.live.push(block)
-      this.compiled++
-    }
-    this.blocks[start] = block
-    return block
+    count()
+    return { start, end: pc, length, lines, exit }
   }
 
   /** The JavaScript for one instruction, or null to leave it to the interpreter. */
@@ -158,7 +227,7 @@ export class Recompiler implements Core {
     const x = (op >> 8) & 15, y = (op >> 4) & 15, n = op & 15, nn = op & 255, nnn = op & 4095
     const next = (pc + 2) & mask
     const flag = q.logicResetsVF ? ' v[15] = 0;' : ''
-    // a write may have changed this very block: go and look
+    // a write may have changed this very code: go and look
     const wrote = `if (m.dirty) { m.pc = ${next}; return c; }`
     const moveI = q.memLeaveI ? '' : ` m.i = (m.i + ${x + 1}) & 65535;`
 
@@ -173,8 +242,8 @@ export class Recompiler implements Core {
         if (m.level >= 1 && op === 0x00fe) return { body: 'h.resolution(m, false);' }
         if (m.level >= 1 && op === 0x00ff) return { body: 'h.resolution(m, true);' }
         return null
-      case 0x1: return { jump: `${nnn}` }
-      case 0x2: return { before: `if (m.sp > 15) { m.pc = ${pc}; return c; }`, body: `stack[m.sp++] = ${next};`, jump: `${nnn}` }
+      case 0x1: return { jump: nnn }
+      case 0x2: return { before: `if (m.sp > 15) { m.pc = ${pc}; return c; }`, body: `stack[m.sp++] = ${next};`, jump: nnn, also: next }
       case 0x3: return { skip: `v[${x}] === ${nn}` }
       case 0x4: return { skip: `v[${x}] !== ${nn}` }
       case 0x5:
@@ -224,7 +293,12 @@ export class Recompiler implements Core {
           case 0x29: return { body: `m.i = ${FONT} + 5 * (v[${x}] & 15);` }
           case 0x33: return { body: `h.decimal(m, v[${x}]); ${wrote}`, leaves: true }
           case 0x55: return { body: `h.store(m, 0, ${x});${moveI} ${wrote}`, leaves: true }
-          case 0x65: return { body: `h.fetch(m, 0, ${x});${moveI}` }
+          case 0x65: {
+            // registers straight from memory, with no call
+            let body = 't = m.i;'
+            for (let k = 0; k <= x; k++) body += ` v[${k}] = mem[(t + ${k}) & ${mask}];`
+            return { body: body + moveI }
+          }
           case 0x30: return m.level >= 1 ? { body: `m.i = ${BIG_FONT} + 10 * (v[${x}] & 15);` } : null
           case 0x3a: return m.level >= 2 ? { body: `m.pitch = v[${x}];` } : null
         }

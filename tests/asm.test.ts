@@ -37,7 +37,7 @@ data:   db (1 + 2) * 3, 7 / 2, 7 % 4, 1 << 4 | 1, ~0 & 0x0f, 0xf0 ^ 0xff, -(2 - 
   expect(Buffer.from(a.bytes).toString('hex')).toBe('6038' + 'a211' + '1200' + '00'.repeat(10) + '09030311' + '0f0f0310')
   expect([a.labels.get('start'), a.labels.get('data')]).toEqual([0x200, 0x210])
   expect([...a.lines]).toEqual([[0x200, 5], [0x202, 6], [0x204, 7]])
-  expect(hex('a: b: jp b')).toBe('1200')
+  expect(hex('one: two: jp two')).toBe('1200')
 })
 
 test('mistakes are reported with their line', () => {

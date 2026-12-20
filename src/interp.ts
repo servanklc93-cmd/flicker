@@ -133,19 +133,24 @@ export class Interpreter implements Core {
   }
 }
 
-/** One sixtieth of a second: the keys as they are now, the frame's instructions, then the timers. */
-export function frame(m: Machine, core: Core, keys = 0): void {
+/**
+ * One sixtieth of a second: the keys as they are now, the frame's instructions, then the timers.
+ * A debugger's single step is a frame of one instruction in which no time passes.
+ */
+export function frame(m: Machine, core: Core, keys = 0, instructions = m.speed, tick = true): void {
   if (m.halted !== null) return
   m.keys = keys & 0xffff
   m.wait = Wait.no
   m.drawReady = true
-  let left = m.speed
+  let left = instructions
   while (left > 0 && m.halted === null && m.wait === Wait.no) {
     const ran = core.run(left)
     if (ran === 0) break
     left -= ran
   }
-  if (m.dt > 0) m.dt--
-  if (m.st > 0) m.st--
+  if (tick) {
+    if (m.dt > 0) m.dt--
+    if (m.st > 0) m.st--
+  }
   m.frame++
 }

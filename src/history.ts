@@ -24,7 +24,7 @@ export class History {
    * @param every frames between snapshots: more is less memory and a slower way back
    * @param budget bytes of snapshots to keep; the oldest are forgotten first
    */
-  constructor(readonly m: Machine, readonly core: Core, readonly every = 30, readonly budget = 32 << 20) {
+  constructor(readonly m: Machine, public core: Core, readonly every = 30, readonly budget = 32 << 20) {
     this.base = this.end = m.frame
     this.keep()
   }

@@ -52,6 +52,8 @@ const LONGEST = 64
 const BLOCKS = 256
 const INSTRUCTIONS = 1500
 const REGIONS = 4096
+/** With fewer instructions left in the frame than this, a new function isn't worth making. */
+const WORTH = 24
 /** A byte written this often while it was compiled code is code that keeps changing: interpret it. */
 const PATIENCE = 8
 const INTERPRET = -1
@@ -75,7 +77,8 @@ export class Recompiler implements Core {
     let done = 0
     while (done < budget && m.halted === null && m.wait === Wait.no) {
       if (m.dirty) this.clean()
-      if (where[m.pc] === 0) this.compile(m.pc)
+      // not at the tail of a frame, where the interpreter has stepped into the middle of a block
+      if (where[m.pc] === 0 && budget - done >= WORTH) this.compile(m.pc)
       const at = where[m.pc]
       let ran = 0
       if (at > 0) {

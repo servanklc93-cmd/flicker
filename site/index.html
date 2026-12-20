@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 'unsafe-eval' is for the recompiler, which makes JavaScript out of the program it runs -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-eval'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>flicker: three CHIP-8 machines and a way back in time</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>flicker</h1>
+  <p>The 1977 CHIP-8, the SUPER-CHIP and XO-CHIP, with an assembler, a recompiler and a
+  slider that runs time backwards. Everything happens in this page.
+  <a href="https://github.com/servanklc93-cmd/flicker">Source</a></p>
+</header>
+<main>
+  <section class="machine" aria-label="The machine">
+    <canvas id="screen" width="64" height="32" aria-label="The machine's screen"></canvas>
+    <div class="time">
+      <button id="back" title="One frame back">◀ Frame</button>
+      <input id="timeline" type="range" min="0" max="0" value="0" aria-label="Time">
+      <button id="forward" title="One frame on">Frame ▶</button>
+    </div>
+    <p id="when" class="quiet"></p>
+    <div class="controls">
+      <button id="play">Pause</button>
+      <button id="step" title="Run one instruction">Step</button>
+      <button id="reset">Restart</button>
+      <label>Machine
+        <select id="profile"></select>
+      </label>
+      <label>Speed
+        <input id="speed" type="number" min="1" max="200000" step="1"> per frame
+      </label>
+    </div>
+    <div class="controls">
+      <label><input id="fast" type="checkbox" checked> Recompiler</label>
+      <label><input id="soft" type="checkbox" checked> Soften the flicker</label>
+      <label><input id="sound" type="checkbox"> Sound</label>
+    </div>
+    <div id="keypad" class="keypad" aria-label="Keypad"></div>
+    <p class="quiet">The keypad is also <kbd>1</kbd>–<kbd>4</kbd>, <kbd>Q</kbd>–<kbd>R</kbd>, <kbd>A</kbd>–<kbd>F</kbd>, <kbd>Z</kbd>–<kbd>V</kbd> on your keyboard.</p>
+  </section>
+
+  <section class="program" aria-label="The program">
+    <div class="controls">
+      <label>Program
+        <select id="rom"></select>
+      </label>
+      <button id="run" class="main">Assemble and run</button>
+      <button id="open">Open a file…</button>
+      <input id="file" type="file" hidden>
+      <button id="save">Download the ROM</button>
+    </div>
+    <textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Assembly source"></textarea>
+    <p id="error" role="alert"></p>
+  </section>
+
+  <section class="inside" aria-label="Inside the machine">
+    <h2>Inside</h2>
+    <pre id="registers"></pre>
+    <pre id="listing"></pre>
+    <p id="status" class="quiet" role="status"></p>
+  </section>
+</main>
+<script type="module" src="main.js"></script>
+</body>
+</html>
